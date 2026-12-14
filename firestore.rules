@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Everyone can read the scoreboard.
+    // Only the signed-in admin can write.
+    // Replace the email below with the same one you put in config.js.
+    match /{document=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+                   && request.auth.token.email == "you@example.com";
+    }
+  }
+}

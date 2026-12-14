@@ -1,0 +1,274 @@
+import { firebaseConfig, ADMIN_EMAIL, GOAL } from "./config.js";
+
+const FB = "https://www.gstatic.com/firebasejs/13.4.0/";
+const DEMO = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE");
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n.toLocaleString("en-US");
+const pad = n => String(n).padStart(2, "0");
+const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dayNum = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
+const fromNum = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const monday = s => { const n = dayNum(s); return fromNum(n - (new Date(n * 864e5).getUTCDay() + 6) % 7); };
+const shortDate = s => new Date(dayNum(s) * 864e5).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const hourLbl = h => `${(h % 12) || 12}${h < 12 ? "am" : "pm"}`;
+const when = s => { const h = +s.slice(11, 13); return `${shortDate(s)}, ${(h % 12) || 12}:${s.slice(14, 16)}${h < 12 ? "am" : "pm"}`; };
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const LISTS = [["drinkers", "Drinkers"], ["types", "Beer types"], ["vessels", "Vessels"]];
+
+let days = new Map(), cfg = { drinkers: [], types: [], vessels: [] }, sel = "__all", admShow = 30, isAdmin = false, store;
+
+/* ───────────── Data backends ───────────── */
+
+async function firebaseStore() {
+  const [{ initializeApp }, fs, au] = await Promise.all([
+    import(FB + "firebase-app.js"), import(FB + "firebase-firestore.js"), import(FB + "firebase-auth.js")
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const db = fs.getFirestore(app), auth = au.getAuth(app);
+  const dayRef = d => fs.doc(db, "days", d), cfgRef = fs.doc(db, "config", "main");
+  return {
+    subscribe(onDays, onCfg, onErr) {
+      fs.onSnapshot(fs.collection(db, "days"), s => onDays(s.docs.map(d => [d.id, d.data().e || []])), onErr);
+      fs.onSnapshot(cfgRef, s => onCfg(s.exists() ? s.data() : {}), () => {});
+    },
+    addBeers: (day, items) => fs.setDoc(dayRef(day), { e: fs.arrayUnion(...items) }, { merge: true }),
+    delBeer: (day, entry) => fs.updateDoc(dayRef(day), { e: fs.arrayRemove(entry) }),
+    cfgAdd: (k, v) => fs.setDoc(cfgRef, { [k]: fs.arrayUnion(v) }, { merge: true }),
+    cfgRemove: (k, v) => fs.setDoc(cfgRef, { [k]: fs.arrayRemove(v) }, { merge: true }),
+    login: pw => au.signInWithEmailAndPassword(auth, ADMIN_EMAIL, pw),
+    logout: () => au.signOut(auth),
+    onAuth: cb => au.onAuthStateChanged(auth, u => cb(!!u && u.email === ADMIN_EMAIL, u?.email))
+  };
+}
+
+function demoStore() {
+  // Made-up sample data so you can preview the site before connecting Firebase. Nothing is saved.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const ppl = ["Jake", "Maya", "Dev", "Sam", "Priya"], types = ["Hazy IPA", "Lager", "Stout", "Pilsner", "Wheat"], ves = ["Can", "Bottle", "Pint glass", "Mug", "Solo cup"];
+  const mem = new Map(), today = dayNum(localNow());
+  for (let k = 0; k < 340; k++) {
+    const p = ppl[Math.floor(rnd() ** 1.6 * ppl.length)], dn = today - Math.floor(rnd() * 38), h = [12, 17, 18, 19, 20, 20, 21, 21, 22, 23][Math.floor(rnd() * 10)];
+    const s = `${fromNum(dn)}T${pad(h)}:${pad(Math.floor(rnd() * 60))}`;
+    if (s > localNow()) continue;
+    const d = s.slice(0, 10); if (!mem.has(d)) mem.set(d, []);
+    mem.get(d).push({ i: newId() + k, d: p, s, b: types[Math.floor(rnd() ** 1.3 * types.length)], v: ves[Math.floor(rnd() ** 1.4 * ves.length)] });
+  }
+  let C = { drinkers: [...ppl], types: [...types], vessels: [...ves] }, cbs = {}, authCb = () => {};
+  const push = () => { cbs.d?.([...mem].map(([k, v]) => [k, [...v]])); cbs.c?.({ ...C }); };
+  return {
+    subscribe(onDays, onCfg) { cbs = { d: onDays, c: onCfg }; setTimeout(push, 50); },
+    async addBeers(day, items) { mem.set(day, [...(mem.get(day) || []), ...items]); push(); },
+    async delBeer(day, entry) { mem.set(day, (mem.get(day) || []).filter(e => e.i !== entry.i)); push(); },
+    async cfgAdd(k, v) { if (!C[k].includes(v)) C[k] = [...C[k], v]; push(); },
+    async cfgRemove(k, v) { C[k] = C[k].filter(x => x !== v); push(); },
+    async login() { authCb(true, "demo"); },
+    async logout() { authCb(false); },
+    onAuth(cb) { authCb = cb; cb(false); }
+  };
+}
+
+/* ───────────── Stats ───────────── */
+
+function allEntries() {
+  const a = []; for (const d of days.values()) for (const e of d) a.push(e);
+  return a.sort((x, y) => (y.s < x.s ? -1 : y.s > x.s ? 1 : 0));
+}
+
+function stats() {
+  const E = allEntries(), P = new Map(), W = new Map();
+  for (const e of E) {
+    let p = P.get(e.d);
+    if (!p) P.set(e.d, p = { n: 0, b: {}, v: {}, h: Array(24).fill(0), mvd: 0 });
+    p.n++; p.b[e.b] = (p.b[e.b] || 0) + 1; p.v[e.v] = (p.v[e.v] || 0) + 1; p.h[+e.s.slice(11, 13)]++;
+    const w = monday(e.s); let m = W.get(w); if (!m) W.set(w, m = {}); m[e.d] = (m[e.d] || 0) + 1;
+  }
+  const thisWk = monday(localNow()), weeks = [];
+  for (const [w, m] of [...W].sort((a, b) => (a[0] < b[0] ? 1 : -1))) {
+    const top = Math.max(...Object.values(m)), win = Object.keys(m).filter(k => m[k] === top).sort();
+    const cur = w >= thisWk;
+    if (!cur) for (const k of win) P.get(k).mvd++;
+    weeks.push({ w, top, win, cur, m });
+  }
+  return { E, P, weeks, thisWk };
+}
+
+/* ───────────── Rendering ───────────── */
+
+const hbars = (obj, cls = "") => {
+  const r = Object.entries(obj).sort((a, b) => b[1] - a[1]);
+  if (!r.length) return '<div class="empty">Nothing yet</div>';
+  const mx = r[0][1];
+  return `<div class="hb">${r.slice(0, 8).map(([k, n]) => `<span class="t" title="${esc(k)}">${esc(k)}</span><span class="r"><i class="${cls}" style="width:${n / mx * 100}%"></i></span><span class="n">${fmt(n)}</span>`).join("")}</div>`;
+};
+
+const hourChart = h => {
+  const mx = Math.max(1, ...h), any = h.some(x => x), top = h.indexOf(Math.max(...h));
+  return `<div class="hrs" role="img" aria-label="Beers by hour of day">${h.map((n, i) => `<i title="${hourLbl(i)}: ${n}" class="${any && i === top ? "top" : ""}" style="height:${n / mx * 100}%"></i>`).join("")}</div>
+  <div class="hl"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span></div>
+  ${any ? `<p class="note">Peak hour: <b>${hourLbl(top)}–${hourLbl((top + 1) % 24)}</b></p>` : ""}`;
+};
+
+const feedItem = (e, del) => `<li><span class="who">${esc(e.d)}</span><span class="when">${esc(when(e.s))}</span><span class="what">${esc(e.b)} · ${esc(e.v)}</span>${del ? `<button class="x" data-del="${esc(e.i)}" data-day="${esc(e.s.slice(0, 10))}" aria-label="Delete this beer">Delete</button>` : ""}</li>`;
+
+function render() {
+  const { E, P, weeks, thisWk } = stats(), tot = E.length;
+
+  // hero
+  $("total").textContent = fmt(tot);
+  const pc = tot / GOAL * 100;
+  $("pct").textContent = (tot && pc < 0.001 ? "<0.001" : pc.toFixed(pc < 1 ? 3 : 1)) + "%";
+  $("barFill").style.width = Math.min(100, pc) + "%";
+  const lvl = Math.max(tot ? 4 : 0, Math.min(1, tot / GOAL) * 240);
+  $("beerLvl").setAttribute("y", 262 - lvl); $("beerLvl").setAttribute("height", lvl + 20); $("foamLvl").setAttribute("y", 262 - lvl - 14);
+  $("kDrinkers").textContent = P.size;
+  $("kLeft").textContent = fmt(Math.max(0, GOAL - tot));
+  const cw = weeks.find(w => w.cur);
+  $("kWeek").textContent = fmt(cw ? Object.values(cw.m).reduce((a, b) => a + b, 0) : 0);
+  if (tot > 1) {
+    const span = Math.max(1, dayNum(localNow()) - dayNum(E[E.length - 1].s) + 1), yrs = (GOAL - tot) / (tot / span) / 365;
+    $("kPace").textContent = yrs > 975 ? "3000+" : String(new Date().getFullYear() + Math.ceil(yrs));
+  } else $("kPace").textContent = "—";
+
+  // weekly race
+  if (cw) {
+    const r = Object.entries(cw.m).sort((a, b) => b[1] - a[1]);
+    $("race").innerHTML = `<span>This week's MVD race:</span> <b>${esc(cw.win.join(" & "))}</b> <span>leads with ${fmt(cw.top)}</span>${r[1] && !cw.win.includes(r[1][0]) ? `<span class="dim">· next: ${esc(r[1][0])} (${fmt(r[1][1])})</span>` : ""}`;
+  } else $("race").innerHTML = `<span>This week's MVD race is wide open. First beer takes the lead.</span>`;
+
+  // leaderboard
+  const ranked = [...P].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])), mx = ranked[0]?.[1].n || 1;
+  $("lb").innerHTML = ranked.length ? ranked.map(([d, p], i) => `<button class="lbr" data-d="${esc(d)}"><span class="rk">${i + 1}</span><span><span class="nm">${esc(d)}</span>${p.mvd ? `<span class="crown">${p.mvd}× MVD</span>` : ""}<div class="bar"><i style="width:${p.n / mx * 100}%"></i></div></span><span class="ct">${fmt(p.n)}<small>${Math.round(p.n / Math.max(1, tot) * 100)}%</small></span></button>`).join("")
+    : '<div class="empty">No beers logged yet. The admin can start the tab.</div>';
+
+  // drinker stats
+  if (sel !== "__all" && !P.has(sel)) sel = "__all";
+  $("dsel").innerHTML = [["__all", "Everyone"], ...ranked.map(([d]) => [d, d])].map(([k, l]) => `<button class="chip" data-k="${esc(k)}" aria-pressed="${k === sel}">${esc(l)}</button>`).join("");
+  let p;
+  if (sel === "__all") {
+    p = { n: tot, b: {}, v: {}, h: Array(24).fill(0), mvd: weeks.filter(w => !w.cur).length };
+    for (const x of P.values()) { x.h.forEach((v, i) => p.h[i] += v); for (const k in x.b) p.b[k] = (p.b[k] || 0) + x.b[k]; for (const k in x.v) p.v[k] = (p.v[k] || 0) + x.v[k]; }
+  } else p = P.get(sel);
+  const fav = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
+  const favB = fav(p.b), favV = fav(p.v);
+  $("dstats").innerHTML = `
+    <div class="card wide"><div class="stat">
+      <div><b>${fmt(p.n)}</b>beers drank</div>
+      <div><b>${fmt(p.mvd)}</b>${sel === "__all" ? "MVD weeks so far" : "MVD awards"}</div>
+      ${favB ? `<div><b class="txt">${esc(favB[0])}</b>go-to beer</div>` : ""}
+      ${favV ? `<div><b class="txt">${esc(favV[0])}</b>go-to vessel</div>` : ""}
+    </div></div>
+    <div class="card"><h3>Beers by type</h3>${hbars(p.b)}</div>
+    <div class="card"><h3>Most common vessels</h3>${hbars(p.v, "v")}</div>
+    <div class="card"><h3>Favorite drinking hours</h3>${hourChart(p.h)}</div>`;
+
+  // MVD history
+  const past = weeks.filter(w => !w.cur);
+  $("mvd").innerHTML = past.length ? past.map(w => `<div class="mw"><div><div class="w">${esc(shortDate(w.w))} – ${esc(shortDate(fromNum(dayNum(w.w) + 6)))}</div><div class="p">🏆 ${esc(w.win.join(" & "))}</div></div><div class="c">${fmt(w.top)}</div></div>`).join("")
+    : '<div class="empty">The first MVD is crowned when the first full week ends (Sunday night).</div>';
+
+  $("recent").innerHTML = E.slice(0, 15).map(e => feedItem(e)).join("") || '<li class="empty">Waiting on the first sip.</li>';
+
+  // admin
+  $("admRecent").innerHTML = E.slice(0, admShow).map(e => feedItem(e, true)).join("") || '<li class="empty">Nothing logged yet.</li>';
+  $("more").hidden = E.length <= admShow;
+  renderLists();
+}
+
+function renderLists() {
+  const seen = { drinkers: new Set(cfg.drinkers), types: new Set(cfg.types), vessels: new Set(cfg.vessels) };
+  for (const d of days.values()) for (const e of d) { seen.drinkers.add(e.d); seen.types.add(e.b); seen.vessels.add(e.v); }
+  const opts = s => [...s].sort().map(x => `<option value="${esc(x)}">`).join("");
+  $("dlD").innerHTML = opts(seen.drinkers); $("dlB").innerHTML = opts(seen.types); $("dlV").innerHTML = opts(seen.vessels);
+  if ($("lists").contains(document.activeElement)) return;
+  $("lists").innerHTML = LISTS.map(([k, l]) => `<div class="card"><h3>${l}</h3><div class="tags">${(cfg[k] || []).map(x => `<span class="tag">${esc(x)}<button class="x" data-rm="${k}" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</button></span>`).join("") || '<span class="note">None yet</span>'}</div><form class="add" data-k="${k}"><input placeholder="Add…" aria-label="Add to ${l}"><button class="btn">Add</button></form></div>`).join("");
+}
+
+/* ───────────── Routing + admin ───────────── */
+
+function route() {
+  const a = location.hash === "#admin";
+  $("pub").hidden = a; $("adm").hidden = !a;
+  $("navPub").toggleAttribute("aria-current", !a); $("navAdm").toggleAttribute("aria-current", a);
+  $("loginSec").hidden = isAdmin; $("admBody").hidden = !isAdmin;
+  if (a && isAdmin && !$("fT").value) $("fT").value = localNow();
+  if (a) scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
+
+const setStatus = (t, demo) => { $("status").textContent = t; $("status").classList.toggle("demo", !!demo); };
+const msg = (el, t, bad) => { $(el).textContent = t; $(el).classList.toggle("bad", !!bad); };
+const errText = e => e?.code === "permission-denied" ? "Not allowed: you're not logged in as the admin." : "Couldn't save. Check your connection and try again.";
+
+$("loginForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  msg("loginMsg", "Checking…");
+  try { await store.login($("pw").value); $("pw").value = ""; msg("loginMsg", ""); }
+  catch (e) { msg("loginMsg", e?.code === "auth/too-many-requests" ? "Too many tries. Wait a minute and try again." : "Wrong password.", true); }
+});
+$("logout").addEventListener("click", () => store.logout());
+
+const clampQty = v => Math.max(1, Math.min(24, Math.round(+v) || 1));
+$("qMinus").addEventListener("click", () => $("fN").value = clampQty(+$("fN").value - 1));
+$("qPlus").addEventListener("click", () => $("fN").value = clampQty(+$("fN").value + 1));
+
+$("logForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const d = $("fD").value.trim(), s = $("fT").value, b = $("fB").value.trim(), v = $("fV").value.trim(), n = clampQty($("fN").value);
+  if (!d || !s || !b || !v) return;
+  $("fSave").disabled = true; msg("msg", "Pouring…");
+  try {
+    const items = Array.from({ length: n }, () => ({ i: newId(), d, s, b, v }));
+    await store.addBeers(s.slice(0, 10), items);
+    for (const [k, val] of [["drinkers", d], ["types", b], ["vessels", v]]) if (!(cfg[k] || []).includes(val)) await store.cfgAdd(k, val);
+    msg("msg", `Logged ${n} beer${n > 1 ? "s" : ""} for ${d}. Cheers!`);
+    $("fN").value = 1;
+  } catch (e) { msg("msg", errText(e), true); }
+  $("fSave").disabled = false;
+});
+
+document.addEventListener("click", async ev => {
+  const t = ev.target.closest("button"); if (!t) return;
+  if (t.classList.contains("lbr")) { sel = t.dataset.d; render(); $("stats").scrollIntoView({ behavior: "smooth" }); return; }
+  if (t.classList.contains("chip") && t.dataset.k) { sel = t.dataset.k; render(); return; }
+  if (t.id === "more") { admShow += 50; render(); return; }
+  if (t.dataset.del) {
+    if (t.dataset.confirm !== "1") { t.dataset.confirm = "1"; t.textContent = "Sure?"; setTimeout(() => { if (t.isConnected) { t.dataset.confirm = ""; t.textContent = "Delete"; } }, 3000); return; }
+    const entry = (days.get(t.dataset.day) || []).find(e => e.i === t.dataset.del);
+    if (!entry) return;
+    t.disabled = true;
+    try { await store.delBeer(t.dataset.day, entry); msg("msg", "Deleted."); } catch (e) { msg("msg", errText(e), true); t.disabled = false; }
+    return;
+  }
+  if (t.dataset.rm) { try { await store.cfgRemove(t.dataset.rm, t.dataset.v); } catch (e) { msg("msg", errText(e), true); } }
+});
+
+document.addEventListener("submit", async ev => {
+  const f = ev.target.closest("form.add"); if (!f) return;
+  ev.preventDefault();
+  const inp = f.querySelector("input"), v = inp.value.trim(); if (!v) return;
+  inp.value = ""; inp.blur();
+  try { await store.cfgAdd(f.dataset.k, v); } catch (e) { msg("msg", errText(e), true); }
+});
+
+/* ───────────── Start ───────────── */
+
+render(); route();
+try {
+  store = DEMO ? demoStore() : await firebaseStore();
+  let got = false;
+  const timer = setTimeout(() => { if (!got) setStatus("Can't reach the scoreboard yet. Still trying…"); }, 10000);
+  store.subscribe(
+    list => { days = new Map(list); got = true; clearTimeout(timer); setStatus(DEMO ? "Demo mode: sample data. Connect Firebase in config.js to go live." : "", DEMO); render(); },
+    c => { cfg = { drinkers: c.drinkers || [], types: c.types || [], vessels: c.vessels || [] }; renderLists(); },
+    () => { clearTimeout(timer); setStatus("Couldn't load the scoreboard. Refresh to try again."); }
+  );
+  store.onAuth((ok, email) => {
+    isAdmin = ok;
+    $("admWho").textContent = ok ? (DEMO ? "Demo mode: changes aren't saved." : `Logged in as ${email}.`) : (DEMO ? "Demo mode: any password works." : "Enter the admin password to log beers.");
+    route();
+  });
+} catch (e) {
+  setStatus("Couldn't connect to the database. Check config.js.");
+}
