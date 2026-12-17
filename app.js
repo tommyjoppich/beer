@@ -1,7 +1,14 @@
-import { firebaseConfig, ADMIN_PASSWORD, GOAL } from "./config.js";
+// Load settings without letting a typo in config.js freeze the whole page.
+let firebaseConfig = {}, ADMIN_PASSWORD = "ilovebeer", GOAL = 1000000, CONFIG_ERR = "";
+try {
+  const m = await import("./config.js");
+  firebaseConfig = m.firebaseConfig || {};
+  if (m.ADMIN_PASSWORD) ADMIN_PASSWORD = m.ADMIN_PASSWORD;
+  if (m.GOAL) GOAL = m.GOAL;
+} catch (e) { CONFIG_ERR = e?.message || String(e); }
 
 const FB = "https://www.gstatic.com/firebasejs/13.4.0/";
-const DEMO = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE");
+const DEMO = !CONFIG_ERR && (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"));
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -323,16 +330,22 @@ for (const id of Object.keys(AC_KEY)) {
 /* ───────────── Start ───────────── */
 
 render(); route();
+setAdmin(isAdmin);
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what)), ms))]);
 try {
-  store = DEMO ? demoStore() : await firebaseStore();
+  if (CONFIG_ERR) throw new Error("CONFIG");
+  store = DEMO ? demoStore() : await withTimeout(firebaseStore(), 15000, "FIREBASE_LOAD");
   let got = false;
-  const timer = setTimeout(() => { if (!got) setStatus("Can't reach the scoreboard yet. Still trying…"); }, 10000);
+  const timer = setTimeout(() => { if (!got) setStatus("Can't reach the database yet. Check the projectId in config.js and that Firestore is created. Still trying…"); }, 10000);
   store.subscribe(
     list => { days = new Map(list); got = true; clearTimeout(timer); setStatus(DEMO ? "Demo mode: sample data. Connect Firebase in config.js to go live." : "", DEMO); render(); },
     c => { cfg = { drinkers: c.drinkers || [], types: c.types || [], vessels: c.vessels || [] }; renderLists(); },
-    () => { clearTimeout(timer); setStatus("Couldn't load the scoreboard. Refresh to try again."); }
+    e => { clearTimeout(timer); setStatus(e?.code === "permission-denied" ? "The database said no. Paste the rules from firestore.rules into Firestore → Rules and click Publish." : "Couldn't load the scoreboard (" + (e?.code || e?.message || "unknown error") + "). Refresh to try again."); }
   );
-  setAdmin(isAdmin);
 } catch (e) {
-  setStatus("Couldn't connect to the database. Check config.js.");
+  const m = String(e?.message || e);
+  if (CONFIG_ERR && /fetch|load|import/i.test(CONFIG_ERR) && !/Unexpected|export/i.test(CONFIG_ERR)) setStatus("Couldn't find config.js. Make sure it's uploaded next to index.html (same folder, all lowercase).");
+  else if (CONFIG_ERR) setStatus("There's a typo in config.js: " + CONFIG_ERR + ". Compare it with the example in the README.");
+  else if (m === "FIREBASE_LOAD" || m.includes("gstatic")) setStatus("Couldn't download Firebase. Check your internet connection or ad blocker, then refresh.");
+  else setStatus("Couldn't connect to the database: " + m + ". Check the values in config.js.");
 }

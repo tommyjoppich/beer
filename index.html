@@ -122,6 +122,18 @@
   </div>
 </main>
 
+<script>
+  // If app.js can't start, say why instead of hanging on "Loading…".
+  (function () {
+    var s = document.getElementById("status"), still = function () { return s && s.textContent.indexOf("Loading the tap list") === 0; };
+    addEventListener("error", function (e) {
+      if (!still()) return;
+      var t = e.target && e.target !== window && (e.target.src || e.target.href);
+      s.textContent = t ? "Couldn't load " + t.split("/").pop() + ". Make sure it's uploaded next to index.html (same folder, all lowercase)." : "The site hit an error while starting: " + (e.message || "unknown") + ".";
+    }, true);
+    setTimeout(function () { if (still()) s.textContent = "Still loading… If this never changes, the files may be in the wrong folder, or config.js has a typo."; }, 12000);
+  })();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
