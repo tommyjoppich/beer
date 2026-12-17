@@ -1,7 +1,7 @@
 // Load settings without letting a typo in config.js freeze the whole page.
 let firebaseConfig = {}, ADMIN_PASSWORD = "ilovebeer", GOAL = 1000000, CONFIG_ERR = "";
 try {
-  const m = await import("./config.js");
+  const m = await import("./config.js?v=" + Date.now()); // always fetch the latest settings
   firebaseConfig = m.firebaseConfig || {};
   if (m.ADMIN_PASSWORD) ADMIN_PASSWORD = m.ADMIN_PASSWORD;
   if (m.GOAL) GOAL = m.GOAL;
