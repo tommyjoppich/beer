@@ -156,3 +156,20 @@ form.log{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220p
   form.log{grid-template-columns:1fr 1fr;padding:16px}
   form.log .full,form.log label:nth-of-type(2){grid-column:1/-1}
 }
+
+/* ── Autocomplete ── */
+.ac{position:relative}
+.opt{font-weight:400;opacity:.75}
+.sug{position:absolute;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--bg);color:var(--ink);border:2px solid var(--black);border-radius:12px;z-index:20;box-shadow:0 10px 28px rgba(0,0,0,.25);font-size:16px;font-weight:600;max-height:280px;overflow-y:auto}
+.sug li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;min-height:44px;border-radius:8px;cursor:pointer}
+.sug li[aria-selected=true]{background:var(--gold2)}
+.sug li small{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+.sug li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ── Day-of-week chart ── */
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:150px;padding-top:18px;border-bottom:2px solid var(--ink)}
+.days i{display:block;background:var(--gold);border-radius:6px 6px 0 0;min-height:2px;position:relative}
+.days i.top{background:var(--red)}
+.days i b{position:absolute;bottom:100%;left:0;right:0;text-align:center;font-size:12px;font-weight:800;font-style:normal;padding-bottom:2px}
+.dl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-size:12px;color:var(--mute);margin-top:6px;text-align:center;font-weight:600}
+@media (max-width:600px){.days{height:110px;gap:4px}.dl{gap:4px}}

@@ -93,21 +93,21 @@
   <div id="admBody" hidden>
     <section class="sec"><div class="wrap">
       <form class="log" id="logForm">
-        <label class="full">Drinker<input id="fD" list="dlD" required autocomplete="off" placeholder="Pick or type a new name"></label>
+        <label class="full ac">Drinker<input id="fD" required autocomplete="off" autocapitalize="words" enterkeyhint="next" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfD" placeholder="Start typing, Enter picks the top match"><ul class="sug" id="sfD" role="listbox" hidden></ul></label>
         <label>Time drank<input id="fT" type="datetime-local" required></label>
-        <label>Beer type<input id="fB" list="dlB" required autocomplete="off" placeholder="Pick or type new"></label>
-        <label>Vessel<input id="fV" list="dlV" required autocomplete="off" placeholder="Pick or type new"></label>
+        <label class="ac">Beer type<input id="fB" autocomplete="off" autocapitalize="words" enterkeyhint="next" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfB" placeholder="Optional, blank = Misc"><ul class="sug" id="sfB" role="listbox" hidden></ul></label>
+        <label class="ac">Vessel<input id="fV" required autocomplete="off" autocapitalize="words" enterkeyhint="done" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfV" placeholder="Pick or type new"><ul class="sug" id="sfV" role="listbox" hidden></ul></label>
         <div class="qty"><span>How many</span>
           <div class="step"><button type="button" id="qMinus" aria-label="One fewer">−</button><input id="fN" type="number" inputmode="numeric" min="1" max="24" value="1" aria-label="How many"><button type="button" id="qPlus" aria-label="One more">+</button></div>
         </div>
         <button class="btn red" id="fSave">Log it 🍺</button>
       </form>
-      <datalist id="dlD"></datalist><datalist id="dlB"></datalist><datalist id="dlV"></datalist>
       <div class="msg" id="msg" role="status"></div>
     </div></section>
 
     <section class="sec"><div class="wrap">
       <h2>Recent entries</h2>
+      <p class="note lead">Speed tip: type a few letters and hit Enter to take the top match and jump to the next field. Enter on the Log button saves.</p>
       <p class="note lead">Made a mistake? Delete it and log it again.</p>
       <ul class="feed" id="admRecent"></ul>
       <button class="chip" id="more" hidden>Show more</button>
@@ -117,7 +117,7 @@
       <h2>Pick lists</h2>
       <p class="note lead">New names typed in the form are added automatically. Removing one here doesn't delete any logged beers.</p>
       <div class="lists" id="lists"></div>
-      <p style="margin-top:28px"><button class="chip" id="logout">Log out</button></p>
+      <p style="margin-top:28px"><button class="chip" id="logout">Lock admin</button></p>
     </div></section>
   </div>
 </main>

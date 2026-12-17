@@ -1,4 +1,4 @@
-import { firebaseConfig, ADMIN_EMAIL, GOAL } from "./config.js";
+import { firebaseConfig, ADMIN_PASSWORD, GOAL } from "./config.js";
 
 const FB = "https://www.gstatic.com/firebasejs/13.4.0/";
 const DEMO = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE");
@@ -15,18 +15,21 @@ const shortDate = s => new Date(dayNum(s) * 864e5).toLocaleDateString("en-US", {
 const hourLbl = h => `${(h % 12) || 12}${h < 12 ? "am" : "pm"}`;
 const when = s => { const h = +s.slice(11, 13); return `${shortDate(s)}, ${(h % 12) || 12}:${s.slice(14, 16)}${h < 12 ? "am" : "pm"}`; };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const MISC = "Misc";
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const dowOf = s => (new Date(dayNum(s) * 864e5).getUTCDay() + 6) % 7;
 const LISTS = [["drinkers", "Drinkers"], ["types", "Beer types"], ["vessels", "Vessels"]];
 
+let freq = { drinkers: {}, types: {}, vessels: {} }, pools = { fD: [], fB: [], fV: [] };
 let days = new Map(), cfg = { drinkers: [], types: [], vessels: [] }, sel = "__all", admShow = 30, isAdmin = false, store;
 
 /* ───────────── Data backends ───────────── */
 
 async function firebaseStore() {
-  const [{ initializeApp }, fs, au] = await Promise.all([
-    import(FB + "firebase-app.js"), import(FB + "firebase-firestore.js"), import(FB + "firebase-auth.js")
+  const [{ initializeApp }, fs] = await Promise.all([
+    import(FB + "firebase-app.js"), import(FB + "firebase-firestore.js")
   ]);
-  const app = initializeApp(firebaseConfig);
-  const db = fs.getFirestore(app), auth = au.getAuth(app);
+  const db = fs.getFirestore(initializeApp(firebaseConfig));
   const dayRef = d => fs.doc(db, "days", d), cfgRef = fs.doc(db, "config", "main");
   return {
     subscribe(onDays, onCfg, onErr) {
@@ -36,10 +39,7 @@ async function firebaseStore() {
     addBeers: (day, items) => fs.setDoc(dayRef(day), { e: fs.arrayUnion(...items) }, { merge: true }),
     delBeer: (day, entry) => fs.updateDoc(dayRef(day), { e: fs.arrayRemove(entry) }),
     cfgAdd: (k, v) => fs.setDoc(cfgRef, { [k]: fs.arrayUnion(v) }, { merge: true }),
-    cfgRemove: (k, v) => fs.setDoc(cfgRef, { [k]: fs.arrayRemove(v) }, { merge: true }),
-    login: pw => au.signInWithEmailAndPassword(auth, ADMIN_EMAIL, pw),
-    logout: () => au.signOut(auth),
-    onAuth: cb => au.onAuthStateChanged(auth, u => cb(!!u && u.email === ADMIN_EMAIL, u?.email))
+    cfgRemove: (k, v) => fs.setDoc(cfgRef, { [k]: fs.arrayRemove(v) }, { merge: true })
   };
 }
 
@@ -53,19 +53,16 @@ function demoStore() {
     const s = `${fromNum(dn)}T${pad(h)}:${pad(Math.floor(rnd() * 60))}`;
     if (s > localNow()) continue;
     const d = s.slice(0, 10); if (!mem.has(d)) mem.set(d, []);
-    mem.get(d).push({ i: newId() + k, d: p, s, b: types[Math.floor(rnd() ** 1.3 * types.length)], v: ves[Math.floor(rnd() ** 1.4 * ves.length)] });
+    mem.get(d).push({ i: newId() + k, d: p, s, b: rnd() < .3 ? MISC : types[Math.floor(rnd() ** 1.3 * types.length)], v: ves[Math.floor(rnd() ** 1.4 * ves.length)] });
   }
-  let C = { drinkers: [...ppl], types: [...types], vessels: [...ves] }, cbs = {}, authCb = () => {};
+  let C = { drinkers: [...ppl], types: [...types], vessels: [...ves] }, cbs = {};
   const push = () => { cbs.d?.([...mem].map(([k, v]) => [k, [...v]])); cbs.c?.({ ...C }); };
   return {
     subscribe(onDays, onCfg) { cbs = { d: onDays, c: onCfg }; setTimeout(push, 50); },
     async addBeers(day, items) { mem.set(day, [...(mem.get(day) || []), ...items]); push(); },
     async delBeer(day, entry) { mem.set(day, (mem.get(day) || []).filter(e => e.i !== entry.i)); push(); },
     async cfgAdd(k, v) { if (!C[k].includes(v)) C[k] = [...C[k], v]; push(); },
-    async cfgRemove(k, v) { C[k] = C[k].filter(x => x !== v); push(); },
-    async login() { authCb(true, "demo"); },
-    async logout() { authCb(false); },
-    onAuth(cb) { authCb = cb; cb(false); }
+    async cfgRemove(k, v) { C[k] = C[k].filter(x => x !== v); push(); }
   };
 }
 
@@ -80,8 +77,8 @@ function stats() {
   const E = allEntries(), P = new Map(), W = new Map();
   for (const e of E) {
     let p = P.get(e.d);
-    if (!p) P.set(e.d, p = { n: 0, b: {}, v: {}, h: Array(24).fill(0), mvd: 0 });
-    p.n++; p.b[e.b] = (p.b[e.b] || 0) + 1; p.v[e.v] = (p.v[e.v] || 0) + 1; p.h[+e.s.slice(11, 13)]++;
+    if (!p) P.set(e.d, p = { n: 0, b: {}, v: {}, h: Array(24).fill(0), wd: Array(7).fill(0), mvd: 0 });
+    p.n++; p.b[e.b] = (p.b[e.b] || 0) + 1; p.v[e.v] = (p.v[e.v] || 0) + 1; p.h[+e.s.slice(11, 13)]++; p.wd[dowOf(e.s)]++;
     const w = monday(e.s); let m = W.get(w); if (!m) W.set(w, m = {}); m[e.d] = (m[e.d] || 0) + 1;
   }
   const thisWk = monday(localNow()), weeks = [];
@@ -108,6 +105,13 @@ const hourChart = h => {
   return `<div class="hrs" role="img" aria-label="Beers by hour of day">${h.map((n, i) => `<i title="${hourLbl(i)}: ${n}" class="${any && i === top ? "top" : ""}" style="height:${n / mx * 100}%"></i>`).join("")}</div>
   <div class="hl"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span></div>
   ${any ? `<p class="note">Peak hour: <b>${hourLbl(top)}–${hourLbl((top + 1) % 24)}</b></p>` : ""}`;
+};
+
+const dayChart = w => {
+  const mx = Math.max(1, ...w), any = w.some(x => x), top = w.indexOf(Math.max(...w));
+  return `<div class="days" role="img" aria-label="Beers by day of week">${w.map((n, i) => `<i title="${DOW[i]}: ${n}" class="${any && i === top ? "top" : ""}" style="height:${n / mx * 100}%">${n ? `<b>${fmt(n)}</b>` : ""}</i>`).join("")}</div>
+  <div class="dl">${DOW.map(d => `<span>${d}</span>`).join("")}</div>
+  ${any ? `<p class="note">Biggest day: <b>${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][top]}</b></p>` : ""}`;
 };
 
 const feedItem = (e, del) => `<li><span class="who">${esc(e.d)}</span><span class="when">${esc(when(e.s))}</span><span class="what">${esc(e.b)} · ${esc(e.v)}</span>${del ? `<button class="x" data-del="${esc(e.i)}" data-day="${esc(e.s.slice(0, 10))}" aria-label="Delete this beer">Delete</button>` : ""}</li>`;
@@ -147,11 +151,11 @@ function render() {
   $("dsel").innerHTML = [["__all", "Everyone"], ...ranked.map(([d]) => [d, d])].map(([k, l]) => `<button class="chip" data-k="${esc(k)}" aria-pressed="${k === sel}">${esc(l)}</button>`).join("");
   let p;
   if (sel === "__all") {
-    p = { n: tot, b: {}, v: {}, h: Array(24).fill(0), mvd: weeks.filter(w => !w.cur).length };
-    for (const x of P.values()) { x.h.forEach((v, i) => p.h[i] += v); for (const k in x.b) p.b[k] = (p.b[k] || 0) + x.b[k]; for (const k in x.v) p.v[k] = (p.v[k] || 0) + x.v[k]; }
+    p = { n: tot, b: {}, v: {}, h: Array(24).fill(0), wd: Array(7).fill(0), mvd: weeks.filter(w => !w.cur).length };
+    for (const x of P.values()) { x.h.forEach((v, i) => p.h[i] += v); x.wd.forEach((v, i) => p.wd[i] += v); for (const k in x.b) p.b[k] = (p.b[k] || 0) + x.b[k]; for (const k in x.v) p.v[k] = (p.v[k] || 0) + x.v[k]; }
   } else p = P.get(sel);
   const fav = o => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
-  const favB = fav(p.b), favV = fav(p.v);
+  const favB = fav(Object.fromEntries(Object.entries(p.b).filter(([k]) => k !== MISC))), favV = fav(p.v);
   $("dstats").innerHTML = `
     <div class="card wide"><div class="stat">
       <div><b>${fmt(p.n)}</b>beers drank</div>
@@ -161,7 +165,8 @@ function render() {
     </div></div>
     <div class="card"><h3>Beers by type</h3>${hbars(p.b)}</div>
     <div class="card"><h3>Most common vessels</h3>${hbars(p.v, "v")}</div>
-    <div class="card"><h3>Favorite drinking hours</h3>${hourChart(p.h)}</div>`;
+    <div class="card"><h3>Favorite drinking hours</h3>${hourChart(p.h)}</div>
+    <div class="card"><h3>Favorite days of the week</h3>${dayChart(p.wd)}</div>`;
 
   // MVD history
   const past = weeks.filter(w => !w.cur);
@@ -179,8 +184,9 @@ function render() {
 function renderLists() {
   const seen = { drinkers: new Set(cfg.drinkers), types: new Set(cfg.types), vessels: new Set(cfg.vessels) };
   for (const d of days.values()) for (const e of d) { seen.drinkers.add(e.d); seen.types.add(e.b); seen.vessels.add(e.v); }
-  const opts = s => [...s].sort().map(x => `<option value="${esc(x)}">`).join("");
-  $("dlD").innerHTML = opts(seen.drinkers); $("dlB").innerHTML = opts(seen.types); $("dlV").innerHTML = opts(seen.vessels);
+  freq = { drinkers: {}, types: {}, vessels: {} };
+  for (const d of days.values()) for (const e of d) { freq.drinkers[e.d] = (freq.drinkers[e.d] || 0) + 1; freq.types[e.b] = (freq.types[e.b] || 0) + 1; freq.vessels[e.v] = (freq.vessels[e.v] || 0) + 1; }
+  pools = { fD: [...seen.drinkers], fB: [...seen.types].filter(x => x !== MISC), fV: [...seen.vessels] };
   if ($("lists").contains(document.activeElement)) return;
   $("lists").innerHTML = LISTS.map(([k, l]) => `<div class="card"><h3>${l}</h3><div class="tags">${(cfg[k] || []).map(x => `<span class="tag">${esc(x)}<button class="x" data-rm="${k}" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</button></span>`).join("") || '<span class="note">None yet</span>'}</div><form class="add" data-k="${k}"><input placeholder="Add…" aria-label="Add to ${l}"><button class="btn">Add</button></form></div>`).join("");
 }
@@ -199,15 +205,23 @@ addEventListener("hashchange", route);
 
 const setStatus = (t, demo) => { $("status").textContent = t; $("status").classList.toggle("demo", !!demo); };
 const msg = (el, t, bad) => { $(el).textContent = t; $(el).classList.toggle("bad", !!bad); };
-const errText = e => e?.code === "permission-denied" ? "Not allowed: you're not logged in as the admin." : "Couldn't save. Check your connection and try again.";
+const errText = () => "Couldn't save. Check your connection and try again.";
 
-$("loginForm").addEventListener("submit", async ev => {
+// Simple lock screen. Remembered on this device so you don't retype it every time.
+const KEY = "beerAdminUnlocked";
+const setAdmin = ok => {
+  isAdmin = ok;
+  try { ok ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch (e) {}
+  $("admWho").textContent = ok ? (DEMO ? "Demo mode: changes aren't saved." : "Unlocked. Log away!") : "Enter the password to log beers.";
+  route();
+};
+$("loginForm").addEventListener("submit", ev => {
   ev.preventDefault();
-  msg("loginMsg", "Checking…");
-  try { await store.login($("pw").value); $("pw").value = ""; msg("loginMsg", ""); }
-  catch (e) { msg("loginMsg", e?.code === "auth/too-many-requests" ? "Too many tries. Wait a minute and try again." : "Wrong password.", true); }
+  if ($("pw").value === ADMIN_PASSWORD) { $("pw").value = ""; msg("loginMsg", ""); setAdmin(true); }
+  else msg("loginMsg", "Wrong password.", true);
 });
-$("logout").addEventListener("click", () => store.logout());
+$("logout").addEventListener("click", () => setAdmin(false));
+try { isAdmin = localStorage.getItem(KEY) === "1"; } catch (e) {}
 
 const clampQty = v => Math.max(1, Math.min(24, Math.round(+v) || 1));
 $("qMinus").addEventListener("click", () => $("fN").value = clampQty(+$("fN").value - 1));
@@ -215,15 +229,16 @@ $("qPlus").addEventListener("click", () => $("fN").value = clampQty(+$("fN").val
 
 $("logForm").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const d = $("fD").value.trim(), s = $("fT").value, b = $("fB").value.trim(), v = $("fV").value.trim(), n = clampQty($("fN").value);
-  if (!d || !s || !b || !v) return;
+  const d = canon("fD", $("fD").value), s = $("fT").value, b = canon("fB", $("fB").value) || MISC, v = canon("fV", $("fV").value), n = clampQty($("fN").value);
+  if (!d || !s || !v) return;
   $("fSave").disabled = true; msg("msg", "Pouring…");
   try {
     const items = Array.from({ length: n }, () => ({ i: newId(), d, s, b, v }));
     await store.addBeers(s.slice(0, 10), items);
-    for (const [k, val] of [["drinkers", d], ["types", b], ["vessels", v]]) if (!(cfg[k] || []).includes(val)) await store.cfgAdd(k, val);
+    for (const [k, val] of [["drinkers", d], ["types", b], ["vessels", v]]) if (val !== MISC && !(cfg[k] || []).includes(val)) await store.cfgAdd(k, val);
     msg("msg", `Logged ${n} beer${n > 1 ? "s" : ""} for ${d}. Cheers!`);
     $("fN").value = 1;
+    $("fD").focus(); $("fD").select();
   } catch (e) { msg("msg", errText(e), true); }
   $("fSave").disabled = false;
 });
@@ -252,6 +267,59 @@ document.addEventListener("submit", async ev => {
   try { await store.cfgAdd(f.dataset.k, v); } catch (e) { msg("msg", errText(e), true); }
 });
 
+/* ───────────── Autocomplete (Enter takes the top match) ───────────── */
+
+const AC_KEY = { fD: "drinkers", fB: "types", fV: "vessels" }, AC_NEXT = { fD: "fB", fB: "fV", fV: "fSave" };
+const acState = { fD: { list: [], at: 0 }, fB: { list: [], at: 0 }, fV: { list: [], at: 0 } };
+
+function canon(id, raw) {
+  const v = raw.trim(); if (!v) return "";
+  return pools[id].find(x => x.toLowerCase() === v.toLowerCase()) || v;
+}
+
+function acMatches(id) {
+  const q = $(id).value.trim().toLowerCase(), f = freq[AC_KEY[id]];
+  const byUse = (a, b) => (f[b] || 0) - (f[a] || 0) || a.localeCompare(b);
+  if (!q) return [...pools[id]].sort(byUse).slice(0, 6);
+  const score = x => { const l = x.toLowerCase(); return l.startsWith(q) ? 0 : l.split(/[\s\-/]+/).some(w => w.startsWith(q)) ? 1 : l.includes(q) ? 2 : 9; };
+  return pools[id].map(x => [x, score(x)]).filter(a => a[1] < 9).sort((a, b) => a[1] - b[1] || byUse(a[0], b[0])).slice(0, 6).map(a => a[0]);
+}
+
+function acShow(id) {
+  const st = acState[id], ul = $("s" + id), inp = $(id);
+  st.list = acMatches(id); st.at = Math.min(st.at, Math.max(0, st.list.length - 1));
+  const typed = inp.value.trim() !== "";
+  if (!st.list.length) { acHide(id); return; }
+  ul.innerHTML = st.list.map((x, i) => `<li role="option" id="o${id}${i}" data-v="${esc(x)}" aria-selected="${i === st.at}"><span>${esc(x)}</span>${i === st.at && typed ? "<small>Enter ↵</small>" : ""}</li>`).join("");
+  ul.hidden = false; inp.setAttribute("aria-expanded", "true"); inp.setAttribute("aria-activedescendant", "o" + id + st.at);
+}
+function acHide(id) { $("s" + id).hidden = true; $(id).setAttribute("aria-expanded", "false"); $(id).removeAttribute("aria-activedescendant"); }
+function acPick(id, v) {
+  $(id).value = v; acHide(id);
+  const nx = $(AC_NEXT[id]); nx.focus(); if (nx.select) nx.select();
+}
+
+for (const id of Object.keys(AC_KEY)) {
+  const inp = $(id), ul = $("s" + id);
+  inp.addEventListener("input", () => { acState[id].at = 0; acShow(id); });
+  inp.addEventListener("focus", () => { acState[id].at = 0; acShow(id); });
+  inp.addEventListener("blur", () => setTimeout(() => acHide(id), 120));
+  inp.addEventListener("keydown", ev => {
+    const st = acState[id], open = !ul.hidden && st.list.length;
+    if (ev.key === "ArrowDown" && open) { ev.preventDefault(); st.at = (st.at + 1) % st.list.length; acShow(id); }
+    else if (ev.key === "ArrowUp" && open) { ev.preventDefault(); st.at = (st.at - 1 + st.list.length) % st.list.length; acShow(id); }
+    else if (ev.key === "Escape") acHide(id);
+    else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const typed = inp.value.trim();
+      if (typed && open) acPick(id, st.list[st.at]);
+      else acPick(id, typed);
+    }
+  });
+  ul.addEventListener("mousedown", ev => ev.preventDefault());
+  ul.addEventListener("click", ev => { const li = ev.target.closest("li"); if (li) acPick(id, li.dataset.v); });
+}
+
 /* ───────────── Start ───────────── */
 
 render(); route();
@@ -264,11 +332,7 @@ try {
     c => { cfg = { drinkers: c.drinkers || [], types: c.types || [], vessels: c.vessels || [] }; renderLists(); },
     () => { clearTimeout(timer); setStatus("Couldn't load the scoreboard. Refresh to try again."); }
   );
-  store.onAuth((ok, email) => {
-    isAdmin = ok;
-    $("admWho").textContent = ok ? (DEMO ? "Demo mode: changes aren't saved." : `Logged in as ${email}.`) : (DEMO ? "Demo mode: any password works." : "Enter the admin password to log beers.");
-    route();
-  });
+  setAdmin(isAdmin);
 } catch (e) {
   setStatus("Couldn't connect to the database. Check config.js.");
 }
