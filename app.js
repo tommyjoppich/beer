@@ -276,7 +276,7 @@ document.addEventListener("submit", async ev => {
 
 /* ───────────── Autocomplete (Enter takes the top match) ───────────── */
 
-const AC_KEY = { fD: "drinkers", fB: "types", fV: "vessels" }, AC_NEXT = { fD: "fB", fB: "fV", fV: "fSave" };
+const AC_KEY = { fD: "drinkers", fB: "types", fV: "vessels" }, AC_NEXT = { fD: "fT", fB: "fV", fV: "fSave" };
 const acState = { fD: { list: [], at: 0 }, fB: { list: [], at: 0 }, fV: { list: [], at: 0 } };
 
 function canon(id, raw) {
@@ -305,6 +305,11 @@ function acPick(id, v) {
   $(id).value = v; acHide(id);
   const nx = $(AC_NEXT[id]); nx.focus(); if (nx.select) nx.select();
 }
+
+// Time field: Enter moves on to Beer type instead of saving the form.
+$("fT").addEventListener("keydown", ev => {
+  if (ev.key === "Enter") { ev.preventDefault(); $("fB").focus(); }
+});
 
 for (const id of Object.keys(AC_KEY)) {
   const inp = $(id), ul = $("s" + id);

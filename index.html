@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -94,7 +94,7 @@
     <section class="sec"><div class="wrap">
       <form class="log" id="logForm">
         <label class="full ac">Drinker<input id="fD" required autocomplete="off" autocapitalize="words" enterkeyhint="next" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfD" placeholder="Start typing, Enter picks the top match"><ul class="sug" id="sfD" role="listbox" hidden></ul></label>
-        <label>Time drank<input id="fT" type="datetime-local" required></label>
+        <label>Time drank<input id="fT" type="datetime-local" required enterkeyhint="next"></label>
         <label class="ac">Beer type<input id="fB" autocomplete="off" autocapitalize="words" enterkeyhint="next" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfB" placeholder="Optional, blank = Misc"><ul class="sug" id="sfB" role="listbox" hidden></ul></label>
         <label class="ac">Vessel<input id="fV" required autocomplete="off" autocapitalize="words" enterkeyhint="done" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sfV" placeholder="Pick or type new"><ul class="sug" id="sfV" role="listbox" hidden></ul></label>
         <div class="qty"><span>How many</span>
@@ -134,6 +134,6 @@
     setTimeout(function () { if (still()) s.textContent = "Still loading… If this never changes, the files may be in the wrong folder, or config.js has a typo."; }, 12000);
   })();
 </script>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
