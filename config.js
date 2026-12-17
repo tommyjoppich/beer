@@ -4,18 +4,18 @@
 //  Until you do, the site runs in DEMO MODE with made-up sample data.
 // ─────────────────────────────────────────────────────────────
 export const firebaseConfig = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "your-project.firebaseapp.com",
-  projectId: "your-project",
-  storageBucket: "your-project.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000"
+  apiKey: "AIzaSyDEr-HT2qvS1GygiqXfyUgF0KO_86mlw-g",
+  authDomain: "million-beers-5aff2.firebaseapp.com",
+  projectId: "million-beers-5aff2",
+  storageBucket: "million-beers-5aff2.firebasestorage.app",
+  messagingSenderId: "10806849786",
+  appId: "1:10806849786:web:500f269b60fe4368eb5943"
 };
 
 // STEP 2: The email of the admin account you create in Firebase Authentication.
 // The admin page only asks for the password; this email fills in automatically.
 // It must match the email in firestore.rules.
-export const ADMIN_EMAIL = "you@example.com";
+export const ADMIN_EMAIL = "tommyjoppich@gamil.com";
 
 // The big goal.
 export const GOAL = 1000000;
